@@ -114,7 +114,7 @@ class PersistentDB:
 
     def save(self):
         if self.database_url:
-            with self._connect() as conn:
+            with self._connection() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
@@ -204,34 +204,9 @@ db = PersistentDB()
 # ═══════════════════════════════════════════════════════════════════════
 
 async def verify_payment(tx_hash, expected_amount):
-    """Verify SOL payment via Helius"""
-    try:
-        async with aiohttp.ClientSession() as session:
-            url = f"https://api.helius.xyz/v0/transactions/?api-key={HELIUS_KEY}"
-            payload = {"transactions": [tx_hash]}
-            
-            async with session.post(url, json=payload, timeout=30) as resp:
-                if resp.status != 200:
-                    return False, 0
-                
-                data = await resp.json()
-                if not data or not isinstance(data, list):
-                    return False, 0
-                
-                tx = data[0]
-                transfers = tx.get('nativeTransfers', [])
-                
-                for transfer in transfers:
-                    if transfer.get('toUserAccount') == MASTER_WALLET:
-                        amount_sol = transfer.get('amount', 0) / 1_000_000_000
-                        if abs(amount_sol - expected_amount) < 0.01:
-                            return True, amount_sol
-                
-                return False, 0
-                
-    except Exception as e:
-        logger.error(f"Verify error: {e}")
-        return False, 0
+    """Fail closed: payment verification is not production-implemented."""
+    return False, 0
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # COMMAND HANDLERS
@@ -279,7 +254,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 💰 Wallet: `{MASTER_WALLET[:20]}...`
 
-⚡ ONLINE 24/7 | v7.2 FULL""",
+⏸️ Restricted maintenance mode""",
             parse_mode='Markdown'
         )
         return
@@ -296,8 +271,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # No fabricated testimonials or earnings claims are displayed.
     
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🚀 CLAIM SPOT NOW", callback_data="buy_monthly")],
-        [InlineKeyboardButton("👑 Yearly (Save 20%)", callback_data="buy_yearly")],
+        [InlineKeyboardButton("⏸️ Subscriptions paused", callback_data="buy_monthly")],
+        [InlineKeyboardButton("📢 Release updates", url="https://t.me/ICEGODSICEDEVIL")],
         [InlineKeyboardButton("📊 Demo Bot", url="https://t.me/Icegods_Bridge_bot")],
         [InlineKeyboardButton("💬 Channel", url="https://t.me/ICEGODSICEDEVIL")]
     ])
@@ -321,6 +296,10 @@ async def show_dashboard(update, context):
     user = update.effective_user
     admin = db.get_admin(user.id)
     
+    if not admin or not admin.get("expires_at"):
+        await update.effective_message.reply_text("No active subscription. New subscriptions are paused.")
+        return
+
     expires = datetime.fromisoformat(admin['expires_at'])
     days_left = (expires - datetime.utcnow()).days
     
@@ -333,12 +312,12 @@ async def show_dashboard(update, context):
     
     link = f"https://t.me/{BOT_USERNAME}?start=ref_{user.id}"
     
-    await update.message.reply_text(
+    await update.effective_message.reply_text(
         f"""⚡ YOUR DASHBOARD
 
 ✅ Active | {days_left} days left
 🤖 Bots: {admin.get('bots_deployed', 0)}/10
-💰 Earned: {admin.get('earnings', 0):.2f} SOL
+💰 Earnings: unavailable until verified revenue reporting is implemented
 👥 Referrals: {admin.get('referrals', 0)}
 
 🔗 YOUR LINK:
@@ -363,103 +342,12 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def cmd_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Verify payment"""
-    await update.message.reply_text(
-        "⏸️ Payment activation is temporarily paused while on-chain "
-        "verification and replay protection are completed. Do not send funds "
-        "or submit a transaction for activation yet."
+    """Payment activation remains disabled until production verification is implemented."""
+    await update.effective_message.reply_text(
+        "⏸️ Payment activation is paused. Do not send SOL or submit a transaction "
+        "for subscription activation yet."
     )
-    return
 
-    user = update.effective_user
-    
-    if not context.args:
-        await update.message.reply_text(
-            "🛰 VERIFY PAYMENT\n\n"
-            "Usage: /confirm TRANSACTION_HASH\n\n"
-            "Example:\n"
-            "/confirm 5JTHj8rSHw4h6NAoZwLByQ2c4Y65rk6WnCcZ1A91HE573PU88jWXwrcPxs9HyXxv6KVrtktb3j4XsSmj2HnEzghc"
-        )
-        return
-    
-    tx_hash = context.args[0].strip()
-    
-    if len(tx_hash) < 80:
-        await update.message.reply_text("❌ Invalid hash (too short)")
-        return
-    
-    await update.message.reply_text("🛰 Verifying on Solana...")
-    
-    # Check if already used
-    for payment in db.data.get('payments', []):
-        if payment.get('tx_hash') == tx_hash:
-            await update.message.reply_text("❌ This transaction was already used!")
-            return
-    
-    # Try monthly (5) then yearly (50)
-    for plan, amount, days in [('monthly', 5.0, 30), ('yearly', 50.0, 365)]:
-        success, actual = await verify_payment(tx_hash, amount)
-        
-        if success:
-            admin = db.get_or_create_admin(user.id, user.username, user.first_name)
-            
-            # Set expiry
-            current_exp = None
-            if admin.get('expires_at'):
-                try:
-                    current_exp = datetime.fromisoformat(admin['expires_at'])
-                except:
-                    pass
-            
-            if current_exp and current_exp > datetime.utcnow():
-                new_exp = current_exp + timedelta(days=days)
-            else:
-                new_exp = datetime.utcnow() + timedelta(days=days)
-            
-            admin['expires_at'] = new_exp.isoformat()
-            
-            # Record payment
-            db.data['payments'].append({
-                'admin_id': user.id,
-                'amount': actual,
-                'plan': plan,
-                'tx_hash': tx_hash,
-                'time': datetime.utcnow().isoformat()
-            })
-            db.save()
-            
-            await update.message.reply_text(
-                f"""✅ ACTIVATED!
-
-🎉 Plan: {plan.upper()}
-⏰ {days} days added
-📅 Expires: {new_exp.strftime('%Y-%m-%d')}
-💰 Paid: {actual:.4f} SOL
-
-🚀 Click /start!"""
-            )
-            
-            # Notify master
-            try:
-                await context.bot.send_message(
-                    ADMIN_ID,
-                    f"💰 NEW PAYMENT!\nUser: {user.id}\nPlan: {plan}\nAmount: {actual:.4f} SOL"
-                )
-            except:
-                pass
-            return
-    
-    await update.message.reply_text(
-        f"""❌ PAYMENT NOT FOUND
-
-Check:
-• Sent exactly 5 or 50 SOL?
-• Transaction confirmed?
-• Correct wallet: `{MASTER_WALLET[:15]}...`
-
-Try again or contact @MexRobert""",
-        parse_mode='Markdown'
-    )
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Check subscription status"""
@@ -489,89 +377,11 @@ New subscriptions are temporarily paused while payment verification is completed
         )
 
 async def cmd_deploy(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Deploy white-label bot"""
-    user = update.effective_user
-    
-    if not db.is_active(user.id):
-        await update.message.reply_text(
-            "❌ Subscription required!\n\n"
-            "Subscribe first: /start\n\n"
-            "Then return to deploy your bot."
-        )
-        return
-    
-    if not context.args:
-        await update.message.reply_text(
-            """🚀 DEPLOY BOT
-
-Step 1: Get token from @BotFather
-1. Message @BotFather
-2. Send /newbot
-3. Name your bot
-4. Copy the token (looks like: 123456:ABC...)
-
-Step 2: Send me the token:
-/deploy YOUR_TOKEN
-
-Example:
-/deploy 123456789:AAF4YxWvR9gZ1234567890abcdefgh""",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("📖 Full Guide", url="https://t.me/ICEGODSICEDEVIL")]
-            ])
-        )
-        return
-    
-    await update.message.reply_text(
-        "Customer bot deployment is temporarily disabled while secure token storage "
-        "and isolated bot hosting are implemented. Do not send a bot token yet."
+    """Customer bot deployment is disabled; never collect customer bot tokens."""
+    await update.effective_message.reply_text(
+        "Customer bot deployment is not available yet. Do not send a bot token."
     )
-    return
 
-    token = context.args[0]
-    
-    # Validate token format
-    if ':' not in token or len(token) < 20:
-        await update.message.reply_text("❌ Invalid token format")
-        return
-    
-    # Save bot
-    db.data['bots'].append({
-        'admin_id': user.id,
-        'token': token,
-        'created_at': datetime.utcnow().isoformat(),
-        'active': True
-    })
-    
-    admin = db.get_admin(user.id)
-    admin['bots_deployed'] = admin.get('bots_deployed', 0) + 1
-    db.save()
-    
-    await update.message.reply_text(
-        f"""✅ BOT DEPLOYED!
-
-Token: `{token[:20]}...`
-
-⏳ Starting up...
-Your bot will be live in 2-3 minutes!
-
-📊 Track in dashboard: /start
-
-⚡ Next steps:
-1. Add bot to your channel
-2. Configure alerts
-3. Set your prices
-4. Start earning!""",
-        parse_mode='Markdown'
-    )
-    
-    # Notify master
-    try:
-        await context.bot.send_message(
-            ADMIN_ID,
-            f"🤖 NEW BOT DEPLOYED!\nBy: {user.id} (@{user.username})\nBots: {admin['bots_deployed']}"
-        )
-    except:
-        pass
 
 async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show platform stats"""
@@ -592,7 +402,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 • Joins: {stats['joins']}
 • Spots Left: {stats['spots_left']}
 
-⚡ System: ONLINE"""
+⏸️ System: restricted maintenance mode"""
         )
     else:
         await update.message.reply_text("❌ Admin only command")
@@ -691,7 +501,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
         )
     elif query.data == "wallet":
-        await query.message.edit_text("💳 Use: /wallet YOUR_SOL_ADDRESS")
+        await query.message.edit_text("Wallet monitoring is not enabled yet. Never share a seed phrase or private key.")
     elif query.data == "main_menu":
         await cmd_start(update, context)
 
