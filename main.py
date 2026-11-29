@@ -304,9 +304,9 @@ async def show_dashboard(update, context):
     days_left = (expires - datetime.utcnow()).days
     
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🚀 Deploy Bot", callback_data="deploy")],
+        [InlineKeyboardButton("⏸️ Bot deployment paused", callback_data="deploy")],
         [InlineKeyboardButton("💎 Referral", callback_data="referral")],
-        [InlineKeyboardButton("💰 Earnings", callback_data="earnings")],
+        [InlineKeyboardButton("ℹ️ Earnings information", callback_data="earnings")],
         [InlineKeyboardButton("⚙️ Wallet", callback_data="wallet")]
     ])
     
@@ -395,7 +395,7 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 👥 Users: {stats['total']}
 ✅ Active: {stats['active']}
 🤖 Bots: {stats['bots']}
-💰 Revenue: {stats['revenue']:.2f} SOL
+💰 Revenue: not reported until payments are verified
 
 📈 Today:
 • Visits: {stats['visits']}
@@ -417,7 +417,7 @@ async def cmd_referral(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("📤 Share", url=f"https://t.me/share/url?url={link}&text=🔥 ICEGODS Bot Platform - Deploy crypto alert bots!")],
-        [InlineKeyboardButton("🐦 Twitter", url=f"https://twitter.com/intent/tweet?text=Crypto%20alert%20bot%20platform%20-%20earn%20SOL!%20{link}")]
+        [InlineKeyboardButton("🐦 Twitter", url=f"https://twitter.com/intent/tweet?text=MEX-WarSystem%20project%20updates%20and%20release%20news%3A%20{link}")]
     ])
     
     await update.message.reply_text(
